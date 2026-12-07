@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding Task Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap">
+<style>
+/* VOICE work: a technical brief for a sales pitch and later demo planning
+   IDEA a newspaper graphics-desk explainer: finding first, one big process chart
+   PICTURE the developer's workflow as five stages, each task coloured by who runs it
+   COLOUR pink ground, ink, teal = Managed Agent, claret = stays in editor, dashed teal = partial
+   TYPE Libre Franklin 800 for titles, Libre Franklin for text
+   LAYOUT finding + legend, full-width task map, then the hand-off mechanism, then the table */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3ebe7);--soft:light-dark(#5b524e,#c2b6b0);--card:light-dark(#fff6f3,#271e1a);--line:light-dark(#d9bdb4,#4a3c36);--ma:light-dark(#0d7680,#3fb8c2);--maf:light-dark(#d8ecee,#173a3e);--ide:light-dark(#990f3d,#ff7aa0);--idef:light-dark(#f6dfe5,#3a1a24)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h2{font-weight:800;font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.lead{font-size:18px;max-width:68ch;margin:0 0 22px}
+p{max-width:70ch}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin:0 0 16px;padding:0;list-style:none;font-size:15px}
+.legend li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:16px;border-radius:3px;flex:none}
+.sw.ma{background:var(--maf);border:2px solid var(--ma)}
+.sw.part{background:var(--card);border:2px dashed var(--ma)}
+.sw.ide{background:var(--idef);border:2px solid var(--ide)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:0}
+figure svg{display:block;width:100%;height:auto;min-width:900px}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px;max-width:80ch}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:12px;margin:0 0 22px}
+.tally div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.tally b{display:block;font-size:clamp(28px,3vw,38px);font-weight:800;line-height:1.1}
+.tally .n-ma b{color:var(--ma)}
+.tally .n-ide b{color:var(--ide)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:14px;margin-top:16px}
+.rules div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.rules h3{margin:0 0 6px;font-size:17px}
+.rules p{margin:0;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card)}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+.tag{display:inline-block;white-space:nowrap;font-size:13px;font-weight:600;padding:2px 8px;border-radius:3px}
+.tag.ma{background:var(--maf);color:var(--ma)}
+.tag.part{border:1px dashed var(--ma);color:var(--ma)}
+.tag.ide{background:var(--idef);color:var(--ide)}
+.note{font-size:14px;color:var(--soft)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-weight:600;flex:none;width:7em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>14 of 22 everyday coding tasks can run on BytePlus Managed Agents</h1>
+<p class="lead">Long, multi-step work that has to run code, test it and improve it fits Managed Agents well: the developer hands it off and reviews the result. Split-second help inside the editor (autocomplete, quick edits, quick questions) should stay on the plain model API, and the final decisions stay with people.</p>
+<div class="tally">
+<div class="n-ma"><b>14</b>Good fit: offload to Managed Agents</div>
+<div class="n-part"><b style="color:var(--ma)">2</b>Possible, with trade-offs</div>
+<div class="n-ide"><b>6</b>Stay in the editor or with the developer</div>
+</div>
+<ul class="legend">
+<li><span class="sw ma"></span>Good fit for Managed Agents</li>
+<li><span class="sw part"></span>Possible, with trade-offs</li>
+<li><span class="sw ide"></span>Stays in the editor / with the developer</li>
+</ul>
+<div class="scroll"><figure>
+<svg id="map" viewBox="0 0 1200 470" role="img" aria-label="A coding workflow in five stages. 14 of 22 tasks are a good fit for Managed Agents, 2 are possible with trade-offs, and 6 stay in the editor or with the developer."></svg>
+<figcaption>Figure 1. The five stages of a developer's coding work in a tool like Cursor or Kilo Code. Teal tasks can be handed to a Managed Agents session; red tasks need an instant answer or a human decision. Scroll sideways on a phone.</figcaption>
+</figure></div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+<h2>How the hand-off works: two paths from the same editor</h2>
+<p>The coding tool keeps a <b>fast path</b> for instant help: it calls the model directly, as it does today. For bigger jobs it uses the <b>hand-off path</b>: it sends the task and the code to a Managed Agents session, which works in its own cloud computer and sends back progress, then a diff or a pull request. Follow-up requests go to the same session, so nothing has to be set up twice. Sessions can also be started by events, with no developer involved.</p>
+<div class="scroll"><figure>
+<svg viewBox="0 0 1200 450" role="img" aria-label="The developer's editor uses the model API directly for autocomplete and quick edits, and hands larger tasks to a Managed Agents session, which runs an agent loop against a sandbox and returns a diff or pull request. Follow-ups go to the same session. Triggers such as GitHub issues, CI failures and schedules can also start sessions.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="art" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ma)"/></marker>
+</defs>
+<g font-family="Libre Franklin, system-ui, sans-serif" font-size="14" fill="var(--ink)">
+<rect x="20" y="150" width="220" height="120" rx="8" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+<text x="130" y="196" text-anchor="middle" font-weight="800" font-size="16">Developer in the editor</text>
+<text x="130" y="220" text-anchor="middle">Cursor, Kilo Code, Cline</text>
+<text x="130" y="242" text-anchor="middle" fill="var(--soft)">reviews and decides</text>
+<rect x="20" y="360" width="220" height="70" rx="8" fill="var(--idef)" stroke="var(--ide)" stroke-width="2"/>
+<text x="130" y="390" text-anchor="middle" font-weight="800">Model API</text>
+<text x="130" y="412" text-anchor="middle">(Coding Plan)</text>
+<line x1="130" y1="272" x2="130" y2="356" stroke="var(--ide)" stroke-width="2" marker-start="url(#ar)" marker-end="url(#ar)" color="var(--ide)"/>
+<text x="146" y="308" fill="var(--ide)" font-weight="600">Fast path: autocomplete,</text>
+<text x="146" y="327" fill="var(--ide)" font-weight="600">quick edits, answers in seconds</text>
+<rect x="470" y="130" width="710" height="200" rx="10" fill="var(--maf)" stroke="var(--ma)" stroke-width="2"/>
+<text x="490" y="157" font-weight="800" fill="var(--ma)" font-size="15">BytePlus Managed Agents session</text>
+<rect x="500" y="178" width="220" height="90" rx="8" fill="var(--bg)" stroke="var(--ma)" stroke-width="2"/>
+<text x="610" y="214" text-anchor="middle" font-weight="800">Agent loop</text>
+<text x="610" y="236" text-anchor="middle">model decides each step</text>
+<rect x="790" y="178" width="220" height="90" rx="8" fill="var(--bg)" stroke="var(--ma)" stroke-width="2"/>
+<text x="900" y="206" text-anchor="middle" font-weight="800">Sandbox (Ubuntu)</text>
+<text x="900" y="228" text-anchor="middle">git, Python, Node, Go…</text>
+<text x="900" y="249" text-anchor="middle">runs code and tests</text>
+<line x1="722" y1="208" x2="786" y2="208" stroke="var(--ma)" stroke-width="2" marker-end="url(#art)"/>
+<line x1="788" y1="240" x2="724" y2="240" stroke="var(--ma)" stroke-width="2" marker-end="url(#art)"/>
+<text x="755" y="200" text-anchor="middle" font-size="12" fill="var(--ma)">act</text>
+<text x="755" y="258" text-anchor="middle" font-size="12" fill="var(--ma)">result</text>
+<rect x="1045" y="190" width="120" height="66" rx="8" fill="var(--bg)" stroke="var(--ma)" stroke-width="2"/>
+<text x="1105" y="219" text-anchor="middle" font-weight="800">Diff, patch</text>
+<text x="1105" y="239" text-anchor="middle">or PR branch</text>
+<line x1="1012" y1="223" x2="1041" y2="223" stroke="var(--ma)" stroke-width="2" marker-end="url(#art)"/>
+<text x="490" y="312" font-size="13" fill="var(--ink)">Files, installed packages and history are kept between messages (up to 21 days idle).</text>
+<line x1="242" y1="178" x2="466" y2="178" stroke="currentColor" stroke-width="2" marker-end="url(#ar)" color="var(--ink)"/>
+<text x="354" y="170" text-anchor="middle" font-weight="600">1  Task + code</text>
+<line x1="466" y1="214" x2="244" y2="214" stroke="currentColor" stroke-width="2" marker-end="url(#ar)" color="var(--ink)"/>
+<text x="354" y="206" text-anchor="middle" font-weight="600">2  Live progress, then diff/PR</text>
+<line x1="242" y1="250" x2="466" y2="250" stroke="currentColor" stroke-width="2" marker-end="url(#ar)" color="var(--ink)"/>
+<text x="354" y="242" text-anchor="middle" font-weight="600">3  Ask for changes</text>
+<text x="354" y="270" text-anchor="middle" font-size="12" fill="var(--soft)">same session, no re-setup</text>
+<rect x="470" y="22" width="380" height="64" rx="8" fill="var(--bg)" stroke="var(--ma)" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="660" y="50" text-anchor="middle" font-weight="800">Triggers with no developer</text>
+<text x="660" y="71" text-anchor="middle">GitHub issue · CI failure · nightly schedule</text>
+<line x1="660" y1="88" x2="660" y2="126" stroke="var(--ma)" stroke-width="2" marker-end="url(#art)"/>
+<text x="672" y="113" font-size="12" fill="var(--ma)">starts a session</text>
+</g>
+</svg>
+<figcaption>Figure 2. The editor keeps calling the model directly for instant help (red, bottom left) and hands larger jobs to a Managed Agents session (teal). Steps 1–3 can repeat as often as the developer likes.</figcaption>
+</figure></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>A simple rule for deciding</h2>
+<p>A task is worth handing to Managed Agents when most of these are true. If none are true, the editor's normal model call is faster and cheaper.</p>
+<div class="rules">
+<div><h3>It takes minutes, not seconds</h3><p>Starting a session and its sandbox takes time. That cost disappears in a 20-minute job and dominates a 2-second one.</p></div>
+<div><h3>It has to run code</h3><p>Installing packages, building, running tests or a browser all need a real computer, which the sandbox provides.</p></div>
+<div><h3>The developer can do something else</h3><p>The agent works on its own and streams progress, so the developer's laptop and attention stay free.</p></div>
+<div><h3>There will be follow-ups</h3><p>The session keeps files and history, so "now change X" continues the same job instead of starting over.</p></div>
+</div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+<h2>Every task, with the reason and the BytePlus feature that does it</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Stage</th><th>Task</th><th>Fit</th><th>Why</th><th>BytePlus feature</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<p class="note">Based on the BytePlus ModelArk Managed Agents documentation (ai.byteplus.com/ark/llms.txt), read 7 December 2026. Pages used: overview, tools, cloud-sandbox-reference, configure-cloud-environment, manage-session, fork-session, ma-plan-mode, goal, multi-agent, self-hosted-environment-overview, use-vaults-authentication, receive-webhook-events, schedule-agent-runs. The fit ratings are a judgement based on those pages, not BytePlus's own classification.</p>
+</div></section>
+
+<script>
+{
+const stages=["1  Understand and plan","2  Write code","3  Run and verify","4  Review and iterate","5  Ship and maintain"];
+const tasks=[
+[0,"Ask about the code","ide","Needs an instant answer from the editor's local code index; a sandbox would only add delay.","None: use the model API (Coding Plan)"],
+[0,"Plan a larger change","part","Plan mode proposes a plan before touching files. Worth it when the plan then runs in the cloud; quick plans are fine in the editor.","Plan mode"],
+[0,"Investigate a bug","ma","The agent can reproduce the bug by actually running the code in a clean machine.","Cloud sandbox, bash tool"],
+[1,"Autocomplete as you type","ide","Must respond in a fraction of a second while the developer types.","None: use the model API"],
+[1,"Quick inline edit","ide","A seconds-long change to a file already open in the editor.","None: use the model API"],
+[1,"Step-by-step agent on local files","part","Possible with self-hosted workers or custom tools, but the editor already does this well on the laptop.","Self-hosted environment, custom tools"],
+[1,"Build a feature in the background","ma","Minutes to hours of multi-step work while the developer keeps working.","Sessions, base toolset, live event stream"],
+[1,"Start a new project or demo","ma","Creates the project, installs packages and runs it on a fresh machine.","Cloud sandbox, environment builds"],
+[1,"Large refactor or migration","ma","Many files: work can be split across sub-agents and continue until tests pass.","Multi-agent, Goal mode"],
+[2,"Run tests and builds","ma","Common languages and package managers are already installed.","Cloud sandbox"],
+[2,"Test a web page in a browser","ma","The browser template includes Chromium and Playwright.","Browser environment template"],
+[2,"Fix a failing test","ma","A run, read the error, edit, run again loop that the agent repeats on its own.","Goal mode, bash and edit tools"],
+[2,"Docker, GPU or very large repos","ide","No Docker in the sandbox, only CPU sizes are listed, and disk is about 10 GiB.","Not supported in the cloud sandbox"],
+[3,"Review the diff","ide","Accepting code is a developer decision, made in the editor.","The developer"],
+[3,"Ask for changes","ma","The same session still has the files, packages and conversation.","Saved sessions (kept up to 21 days idle)"],
+[3,"Try another approach","ma","Copy the session from an earlier turn and try a different idea, keeping the first.","Fork session"],
+[3,"Automated pull request review","ma","BytePlus lists code review and documentation as a proven use; a skill can hold the team's checklist.","Sessions, skills"],
+[4,"Commit, merge and release","ide","The final call on what ships stays with people.","The developer"],
+[4,"Bug ticket to pull request","ma","Your server starts a session when an issue is labelled; the GitHub token is kept in a vault.","initial_events, Vaults, Goal mode"],
+[4,"Fix a broken CI build","ma","Same pattern, started when the CI pipeline fails.","Sessions, webhooks"],
+[4,"Nightly dependency updates","ma","Runs on a schedule and opens one pull request with the updates.","Deployments (scheduled runs)"],
+[4,"Write or update docs","ma","Reads the code and writes documentation files to download or push.","Sessions, session outputs"]];
+const fitName={ma:"Good fit",part:"Possible, with trade-offs",ide:"Stays in editor"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const map=document.getElementById("map");
+const cw=220,gap=18,x0=8,bh=50,bg=12,y0=74;
+let out=`<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="var(--ink)" stop-opacity=".9"/><stop offset="1" stop-color="var(--ink)"/></linearGradient></defs><g font-family="Libre Franklin, system-ui, sans-serif">`;
+stages.forEach((s,i)=>{
+ const x=x0+i*(cw+gap),tip=14;
+ const pts=i===0?`${x},12 ${x+cw},12 ${x+cw+tip},34 ${x+cw},56 ${x},56`:`${x},12 ${x+cw},12 ${x+cw+tip},34 ${x+cw},56 ${x},56 ${x+tip},34`;
+ out+=`<polygon points="${pts}" fill="url(#g)"/><text x="${x+(i?tip+10:12)}" y="40" font-size="15" font-weight="800" fill="var(--bg)">${esc(s)}</text>`;
+ tasks.filter(t=>t[0]===i).forEach((t,j)=>{
+  const y=y0+j*(bh+bg),f=t[2];
+  const fill=f==="ma"?"var(--maf)":f==="ide"?"var(--idef)":"var(--card)";
+  const stroke=f==="ide"?"var(--ide)":"var(--ma)";
+  out+=`<rect x="${x}" y="${y}" width="${cw}" height="${bh}" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2"${f==="part"?' stroke-dasharray="6 4"':''}/>`;
+  const w=t[1].split(" ");let a=[],b=[];
+  if(t[1].length>24){let n=0;for(const v of w){(n+v.length<=Math.ceil(t[1].length/2)+3&&!b.length?a:b).push(v);n+=v.length+1}}else a=w;
+  out+=b.length?`<text x="${x+12}" y="${y+21}" font-size="14" font-weight="600" fill="var(--ink)">${esc(a.join(" "))}</text><text x="${x+12}" y="${y+39}" font-size="14" font-weight="600" fill="var(--ink)">${esc(b.join(" "))}</text>`:`<text x="${x+12}" y="${y+bh/2+5}" font-size="14" font-weight="600" fill="var(--ink)">${esc(a.join(" "))}</text>`;
+ });
+});
+map.innerHTML=out+"</g>";
+document.getElementById("rows").innerHTML=tasks.map(t=>`<tr><td>${esc(stages[t[0]].replace(/^\d\s+/,""))}</td><td><b>${esc(t[1])}</b></td><td><span class="tag ${t[2]}">${fitName[t[2]]}</span></td><td>${esc(t[3])}</td><td>${esc(t[4])}</td></tr>`).join("");
+}
+</script>
+</body>
+</html>
