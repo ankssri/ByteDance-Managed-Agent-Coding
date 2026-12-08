@@ -14,11 +14,12 @@ conversation.
 
 | Path | What it is |
 |---|---|
-| `app.py` | The Streamlit home page: list of demos, plus an inspector to look at any agent or session. |
-| `pages/1_Cloud_Coding_Agent.py` | **Demo 1**: the "Send to cloud" flow described above. |
+| `app.py` | **The demo page**: one guided page with four numbered steps (connect, describe the task, agent works, review). |
+| `coding_agent.py` | What the agent is told and allowed to do: its rules (system prompt), tools, the example tasks, and the code that zips the project. |
+| `inspector.py` | A developer tool at the bottom of the page: look up any agent's saved settings or a session's full event history. |
 | `sample-app/` | A small shop API (Python, Flask) with 9 passing tests and two hidden bugs, used as the project the agent works on. |
 | `ma_client.py` | A small Python client for the Managed Agents REST API (agents, environments, sessions, events, files). |
-| `ui_common.py` | Shared Streamlit pieces: sidebar, live event log, approval buttons, output file viewer. |
+| `ui_common.py` | Shared Streamlit pieces: the Connect step, the live activity log, approval buttons, the output file viewer. |
 | `mock_server.py` | A fake Managed Agents API that runs on your machine, so you can try the UI without an API key. |
 | `docs/coding-platforms-use-case.md` | Feasibility analysis: should coding platforms use Managed Agents, and for what. |
 | `docs/what-you-can-build.md` | Five demo ideas, explained step by step, with notes for explainer videos. |
@@ -41,8 +42,12 @@ export ARK_API_KEY=...        # your ModelArk API key
 streamlit run app.py
 ```
 
-You can also paste the key into the sidebar instead. The default base URL is
-`https://ark.ap-southeast.bytepluses.com/api/v3`; change it under **Advanced** in the sidebar.
+The page opens at **Step 1 · Connect**: paste the key (or keep the one from `ARK_API_KEY`) and press
+**Connect**. The default base URL is `https://ark.ap-southeast.bytepluses.com/api/v3`; change it under
+**Advanced: API address** in the same box.
+
+If you edit `ui_common.py`, `coding_agent.py` or `inspector.py` while the app is running, stop and restart
+`streamlit run app.py`: Streamlit does not always reload changed helper files.
 
 ### Run without an API key (mock mode)
 
@@ -55,24 +60,32 @@ python mock_server.py                     # terminal 1: listens on http://127.0.
 ARK_BASE_URL=http://127.0.0.1:8787/api/v3 ARK_API_KEY=mock streamlit run app.py   # terminal 2
 ```
 
-## Demo 1 walkthrough: Cloud Coding Agent
+## Walkthrough: the four steps on the page
 
-1. **Choose the project.** Use the bundled sample shop API, or upload your own project as a `.zip`.
-2. **Describe the task.** Pick an example (a new feature, or a customer bug report) or type your own.
-   Optionally switch on *"Ask me before the agent runs each shell command"* to show the approval flow.
-3. Click **Send to cloud**. Behind the scenes the app:
+A progress bar at the top of the page always shows which step you are on.
+
+1. **Connect.** Paste your ModelArk API key, pick the model, press **Connect**. The app checks the key once.
+   Afterwards this box shrinks to one line ("✅ Connected…"); open it to change the model or to **clean up**
+   (delete the agents, sessions and environment this browser tab created).
+2. **Describe the task.** Choose the sample shop project or upload your own `.zip`. Pick an example task
+   (a new feature, or a customer bug report) or write your own, then press **Run in cloud**.
+   Under *Options* you can switch on *"Ask me before the agent runs each shell command"* to show the approval
+   feature. Behind the scenes the app:
    - zips the project and uploads it with the Files API (`POST /files`);
    - creates an environment with `flask`, `pytest` and `requests` pre-installed (`POST /environments`);
    - creates the coding agent with its rules in the system prompt (`POST /agents`);
    - starts a session with the zip mounted at `/mnt/session/uploads/project/project.zip` (`POST /sessions`);
-   - sends the task as a `user.message` and shows the live event stream.
-4. **Watch it work.** The log shows each tool call: unzipping, `git init`, `pip install`, reading files,
-   editing, running `pytest`.
-5. **Review the result.** When the agent finishes, `changes.patch` (shown with green and red lines) and
-   `summary.md` appear under *Result for review*. To apply the patch to your own copy: `git apply changes.patch`.
-6. **Ask for a change.** Type a follow-up in the chat box. It runs in the **same** session, so the agent
-   keeps its files, installed packages and memory of the conversation. The new patch includes all changes
-   since the start.
+   - sends the task as a `user.message` and follows the live event stream.
+3. **Agent works in the cloud.** A blue banner says the agent is working. Below it, each step appears in plain
+   words as it happens: "Ran a command…", "Read the file…", "Edited the file…", with a one-line result under
+   each. *Stop the agent* interrupts it. If approvals are on, a yellow banner asks you to Allow or Deny each
+   command.
+4. **Review and ask for changes.** A green banner says the agent has finished. You see your request, the
+   agent's answer, then `summary.md` and `changes.patch` (added lines in green, removed lines in red), each
+   with a Download button. To apply the patch to your own copy: `git apply changes.patch`. Under
+   *Want something changed?* click a suggested follow-up or write your own. It runs in the **same** session, so
+   the agent keeps its files, installed packages and memory of the conversation, and the page goes back to
+   step 3. The full step-by-step history and the token and sandbox usage are at the bottom.
 
 How the agent knows what "all changes" means: on its first turn it puts the original project under git and
 tags it `baseline`. At the end of every turn it runs `git diff baseline` into `/mnt/session/outputs/changes.patch`.
@@ -97,11 +110,11 @@ which has five general demos (data analyst, research with approval, sales team, 
 
 - **Copied unchanged:** `ma_client.py`, `mock_server.py` (then extended with a scripted coding run),
   `requirements.txt`, `.gitignore`.
-- **Copied and adapted:** `ui_common.py` (environment now pre-installs `flask`, `pytest`, `requests`; `.patch` and
-  `.diff` files are shown as coloured diffs and opened by default), `app.py` (coding demo list; the inspector
-  is kept, the export section is dropped).
+- **Copied and adapted:** `ui_common.py` (the sidebar became an in-page Connect step; the activity log uses
+  plain-language labels; the environment pre-installs `flask`, `pytest`, `requests`; `.patch` files are shown
+  as coloured diffs), and the inspector from the old `app.py` (now `inspector.py`).
 - **Copied docs:** the three documents in `docs/`, written during the feasibility study.
-- **New:** `pages/1_Cloud_Coding_Agent.py`, `sample-app/`, `docs/demo-bugs.md`, this README.
+- **New:** `app.py` (the guided page), `coding_agent.py`, `sample-app/`, `docs/demo-bugs.md`, this README.
 
 ## Why the project is uploaded as a zip instead of cloned from GitHub
 

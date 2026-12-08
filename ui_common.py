@@ -2,7 +2,7 @@
 Shared Streamlit helpers for the Managed Agents coding demos
 (copied from the ByteDance-Managed-Agent demos repo and adapted):
 
-* sidebar()         – API key / base URL / model entry (key lives only in st.session_state)
+* connection_panel() – API key / model entry in the page (key lives only in st.session_state)
 * ensure_*()        – create-once-per-browser-session agents & environment
 * demo_state()      – per-demo state bucket (session id, transcript, pending approvals…)
 * start_turn()      – queue events for the agent and rerun
@@ -53,64 +53,84 @@ def short_id() -> str:
     return uuid.uuid4().hex[:6]
 
 
-# =============================================================== page + sidebar
-def page_header(title: str, icon: str, intro: str, features: list[str] | None = None) -> None:
-    st.set_page_config(page_title=title, page_icon=icon, layout="wide")
-    st.title(f"{icon} {title}")
-    st.markdown(intro)
-    if features:
-        st.caption("Managed Agent features shown: " + " · ".join(f"`{f}`" for f in features))
-
-
+# =============================================================== connection (step 1)
 def _persist(widget_key: str, store_key: str) -> None:
     st.session_state[store_key] = st.session_state[widget_key]
 
 
-def sidebar() -> ManagedAgentsClient | None:
-    """Render the shared sidebar. Returns a client, or None if no API key was entered."""
+def _seed(widget_key: str, store_key: str) -> None:
+    """Give a widget its stored value (widget state is dropped whenever the widget is not shown)."""
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = st.session_state[store_key]
+
+
+def _model_picker() -> None:
+    ss = st.session_state
+    options = MODELS + [CUSTOM_MODEL]
+    if ss["_model_choice"] not in options:
+        ss["_model_choice"] = MODELS[0]
+    _seed("w_model", "_model_choice")
+    st.selectbox("Model the agent uses", options, key="w_model", on_change=_persist, args=("w_model", "_model_choice"),
+                 help="The model must be activated for Managed Agents in your ModelArk project.")
+    if ss["_model_choice"] == CUSTOM_MODEL:
+        _seed("w_custom_model", "_custom_model")
+        st.text_input("Model or endpoint ID", key="w_custom_model", on_change=_persist,
+                      args=("w_custom_model", "_custom_model"))
+
+
+def connection_panel() -> ManagedAgentsClient | None:
+    """Step 1 of the page. Shows a 'Connect' box until the key works, then a small settings expander.
+    Returns a client once connected, else None."""
     ss = st.session_state
     ss.setdefault("_api_key", os.environ.get("ARK_API_KEY", ""))
     ss.setdefault("_base_url", os.environ.get("ARK_BASE_URL", DEFAULT_BASE_URL))
     ss.setdefault("_model_choice", MODELS[0])
     ss.setdefault("_custom_model", "")
     ss.setdefault("_debug", False)
+    ss.setdefault("_connected", False)
 
-    with st.sidebar:
-        st.header("🔐 ModelArk connection")
-        st.text_input("API key", type="password", value=ss["_api_key"], key="w_api_key",
-                      on_change=_persist, args=("w_api_key", "_api_key"),
-                      help="Kept only in this browser session's memory. Never written to disk.")
-        with st.expander("Advanced"):
-            st.text_input("Base URL", value=ss["_base_url"], key="w_base_url",
-                          on_change=_persist, args=("w_base_url", "_base_url"))
-            st.toggle("Show raw events (debug)", value=ss["_debug"], key="w_debug",
-                      on_change=_persist, args=("w_debug", "_debug"))
-        options = MODELS + [CUSTOM_MODEL]
-        st.selectbox("Model", options, index=options.index(ss["_model_choice"]) if ss["_model_choice"] in options else 0,
-                     key="w_model", on_change=_persist, args=("w_model", "_model_choice"),
-                     help="Must be activated for Managed Agents in your ModelArk project.")
-        if ss["_model_choice"] == CUSTOM_MODEL:
-            st.text_input("Model or endpoint ID", value=ss["_custom_model"], key="w_custom_model",
-                          on_change=_persist, args=("w_custom_model", "_custom_model"))
+    if not ss["_connected"] or get_client() is None:
+        with st.container(border=True):
+            st.markdown("### Step 1 · Connect to BytePlus")
+            st.markdown("Paste your **ModelArk API key** and press **Connect**. "
+                        "The key is kept only in this browser tab's memory; it is never saved to disk.")
+            _seed("w_api_key", "_api_key")
+            st.text_input("ModelArk API key", type="password", key="w_api_key", on_change=_persist,
+                          args=("w_api_key", "_api_key"))
+            _model_picker()
+            with st.expander("Advanced: API address"):
+                _seed("w_base_url", "_base_url")
+                st.text_input("Base URL", key="w_base_url", on_change=_persist, args=("w_base_url", "_base_url"))
+            if st.button("Connect", type="primary", disabled=not (ss.get("w_api_key") or "").strip()):
+                ss["_api_key"], ss["_base_url"] = ss["w_api_key"], ss["w_base_url"]
+                client = get_client()
+                try:
+                    with st.spinner("Checking the key…"):
+                        client.list_environments(limit=1)
+                    ss["_connected"] = True
+                    st.rerun()
+                except ArkError as e:
+                    st.error(f"BytePlus did not accept the key (HTTP {e.status}): {e.message}")
+                except Exception as e:  # network / TLS
+                    st.error(f"Could not reach BytePlus: {e}")
+        return None
 
-        client = get_client()
-        if client is None:
-            st.warning("Enter your ModelArk API key to start.")
-            return None
+    client = get_client()
+    res = resources()
+    with st.expander(f"✅ Connected to BytePlus · model `{model_id()}` · open for settings and clean-up"):
+        _model_picker()
+        st.caption("A new model is used from the next task you start.")
+        _seed("w_debug", "_debug")
+        st.toggle("Show raw API events in the activity log (for developers)", key="w_debug",
+                  on_change=_persist, args=("w_debug", "_debug"))
+        st.markdown(f"Created from this browser tab so far: **{len(res['agents'])}** agent(s), "
+                    f"**{len(res['sessions'])}** session(s), **{len(res['envs'])}** environment(s).")
         c1, c2 = st.columns(2)
-        if c1.button("Test key", width="stretch"):
-            try:
-                client.list_environments(limit=1)
-                st.success("Connected ✔")
-            except ArkError as e:
-                st.error(f"HTTP {e.status}: {e.message}")
-            except Exception as e:  # network etc.
-                st.error(str(e))
-        if c2.button("Clean up", width="stretch", help="Delete sessions, agents and the environment created by this browser session"):
+        if c1.button("🧹 Clean up (delete them)", width="stretch"):
             cleanup_resources(client)
-        res = resources()
-        st.caption(f"Created this session: {len(res['agents'])} agents · {len(res['sessions'])} sessions · "
-                   f"{len(res['envs'])} environment(s)")
+        if c2.button("Disconnect", width="stretch"):
+            ss["_connected"] = False
+            st.rerun()
     return client
 
 
@@ -135,14 +155,6 @@ def get_client() -> ManagedAgentsClient | None:
         # ma_client.py was edited and reloaded: rebuild the client but keep the resource list
         ss["_client"] = ManagedAgentsClient(key, base)
     return ss["_client"]
-
-
-def require_client() -> ManagedAgentsClient:
-    client = sidebar()
-    if client is None:
-        st.info("👈 Enter your ModelArk API key in the sidebar to run this demo.")
-        st.stop()
-    return client
 
 
 # =============================================================== resources
@@ -307,6 +319,22 @@ def _tool_summary(inp: Any, _depth: int = 0) -> str:
     return ""
 
 
+_FRIENDLY = {  # tool name -> (icon, plain-language verb)
+    "bash": ("▶️", "Ran a command"), "read": ("📖", "Read the file"), "write": ("📝", "Wrote the file"),
+    "edit": ("✏️", "Edited the file"), "glob": ("🗂️", "Listed files matching"),
+    "grep": ("🔎", "Searched the code for"), "web_search": ("🌐", "Searched the web for"),
+    "web_fetch": ("🌐", "Opened the web page"),
+}
+
+
+def _friendly_tool(name: str, inp: Any) -> str:
+    icon, verb = _FRIENDLY.get(name, ("🔧", f"Used the tool {name}"))
+    detail = _tool_summary(inp)
+    if name in ("read", "write", "edit") and detail.startswith("/workspace/project/"):
+        detail = detail[len("/workspace/project/"):]
+    return f"{icon} {verb}: `{detail}`" if detail else f"{icon} {verb}"
+
+
 def _thread_label(ev: dict, S: dict) -> str:
     tid = ev.get("session_thread_id")
     if not tid or tid not in S["threads"]:
@@ -340,20 +368,24 @@ def render_entry(e: dict, S: dict) -> None:
     elif t == "agent.thinking":
         txt = text_of(e.get("content")) or text_of(e.get("thinking"))
         if txt:
-            with st.expander(f"💭 {label}Thinking", expanded=False):
+            with st.expander(f"💭 {label}The agent's reasoning", expanded=False):
                 st.markdown(txt)
     elif t in ("agent.tool_use", "agent.mcp_tool_use", "agent.custom_tool_use"):
-        icon = {"agent.tool_use": "🔧", "agent.mcp_tool_use": "🔌", "agent.custom_tool_use": "🧩"}[t]
         name = e.get("name", "tool")
         perm = e.get("evaluated_permission")
-        perm_s = f" · _{perm}_" if isinstance(perm, str) and perm != "allow" else ""
-        with st.expander(f"{icon} {label}`{name}` {_tool_summary(e.get('input'))}{perm_s}".replace("**", "")):
+        perm_s = " · needs your approval" if perm == "ask" else ""
+        with st.expander(f"{label}{_friendly_tool(name, e.get('input'))}{perm_s}".replace("**", "")):
+            st.caption("Exact input sent to the tool:")
             st.json(e.get("input"))
     elif t in ("agent.tool_result", "agent.mcp_tool_result"):
         txt = text_of(e.get("content"))
         err = e.get("is_error")
-        with st.expander(("❌ " if err else "📄 ") + label.replace("**", "") + "Tool result", expanded=False):
-            st.code(txt[:6000] + ("\n… (truncated)" if len(txt) > 6000 else ""), language=None)
+        if err:
+            with st.expander(f"↳ ❌ {label.replace('**', '')}That step failed. Click to see the error."):
+                st.code(txt[:6000] + ("\n… (truncated)" if len(txt) > 6000 else ""), language=None)
+        else:
+            first = next((ln.strip() for ln in txt.splitlines() if ln.strip()), "done")
+            st.caption(f"↳ {first[:140]}" + ("…" if len(first) > 140 or len(txt.splitlines()) > 1 else ""))
     elif t in ("agent.thread_message_sent", "agent.thread_message_received"):
         arrow = "📨 sent" if t.endswith("sent") else "📬 received"
         txt = text_of(e.get("content"))
@@ -369,7 +401,7 @@ def render_entry(e: dict, S: dict) -> None:
     elif t == "session.status_idle":
         sr = (e.get("stop_reason") or {}).get("type")
         if sr == "requires_action":
-            st.caption("⏸️ Agent paused (requires_action) – waiting for an approval or a custom-tool result")
+            st.caption("⏸️ The agent paused to wait for your approval.")
         elif sr and sr != "end_turn":
             st.warning(f"Turn ended with stop reason `{sr}`")
     elif t == "session.status_terminated":
@@ -415,8 +447,8 @@ def _consume(client, S, events, area, status, *, expect_activity: bool, on_threa
         for ev in gen:
             typ = ev.get("type", "")
             if typ == "_ui.tick":
-                status.caption(f"⏳ Agent working… {int(time.time() - t0)}s  (you can leave this page open; "
-                               "the agent runs in the cloud)")
+                status.caption(f"⏳ Still working… {int(time.time() - t0)} s so far. The work happens in the cloud, "
+                               "so your computer is free.")
                 if on_tick and time.time() - last_tick_cb >= 5:  # e.g. refresh a background-task panel
                     last_tick_cb = time.time()
                     try:
@@ -511,7 +543,7 @@ def drive(client: ManagedAgentsClient, S: dict, *,
     if not S["running"]:
         return
     ctrl = st.container()
-    interrupt = ctrl.button("⏹️ Interrupt agent", key=f"{S['ns']}_interrupt_{S['turns']}")
+    interrupt = ctrl.button("⏹️ Stop the agent", key=f"{S['ns']}_interrupt_{S['turns']}")
     status = ctrl.empty()
     area = st.container()
 
@@ -593,17 +625,21 @@ def drive(client: ManagedAgentsClient, S: dict, *,
 def render_pending_approvals(S: dict) -> None:
     if not S["pending"] or S["running"]:
         return
-    st.warning(f"✋ The agent wants to run {len(S['pending'])} action(s) that need your approval.")
     with st.form(f"{S['ns']}_approvals"):
         decisions = []
         for i, p in enumerate(S["pending"]):
-            st.markdown(f"**{i + 1}. `{p.get('name', 'tool')}`** {_thread_label(p, S)}")
-            st.json(p.get("input") or {}, expanded=True)
+            inp = p.get("input") or {}
+            if p.get("name") == "bash" and isinstance(inp.get("command"), str):
+                st.markdown(f"**{i + 1}. The agent wants to run this command** {_thread_label(p, S)}")
+                st.code(inp["command"], language="bash", wrap_lines=True)
+            else:
+                st.markdown(f"**{i + 1}. The agent wants to use the tool `{p.get('name', 'tool')}`** {_thread_label(p, S)}")
+                st.json(inp, expanded=True)
             c1, c2 = st.columns([1, 3])
             choice = c1.radio("Decision", ["Allow", "Deny"], key=f"{S['ns']}_dec_{p['id']}", horizontal=True)
             reason = c2.text_input("Reason if denied (shown to the agent)", key=f"{S['ns']}_why_{p['id']}")
             decisions.append((p, choice == "Allow", reason))
-        auto = st.checkbox("Approve everything else automatically for the rest of this session")
+        auto = st.checkbox("Allow all further commands without asking (for the rest of this session)")
         if st.form_submit_button("Submit decisions", type="primary"):
             S["auto_allow"] = auto
             S["pending"] = []
@@ -624,7 +660,8 @@ def render_outputs(client: ManagedAgentsClient, S: dict, title: str = "📦 File
     if not S["session_id"] or S["running"]:
         return
     st.subheader(title)
-    refresh = st.button("🔄 Refresh file list", key=f"{S['ns']}_refresh_files")
+    refresh = bool(S.get("_refresh_files"))
+    S["_refresh_files"] = False
     if refresh or S["files_turn"] != S["turns"]:
         try:
             listed = client.list_session_outputs(S["session_id"])
@@ -639,7 +676,10 @@ def render_outputs(client: ManagedAgentsClient, S: dict, title: str = "📦 File
         S["files_turn"] = S["turns"]
     files = S["files"] or []
     if not files:
-        st.caption("No files in /mnt/session/outputs/ yet. (Files can take a few seconds to register – try refresh.)")
+        st.caption("The agent has not produced any files yet. Files can take a few seconds to appear.")
+        if st.button("🔄 Check again", key=f"{S['ns']}_refresh_files"):
+            S["_refresh_files"] = True
+            st.rerun()
         return
     images, videos, others = [], [], []
     for f in files:
@@ -661,14 +701,18 @@ def render_outputs(client: ManagedAgentsClient, S: dict, title: str = "📦 File
                 if data:
                     st.image(data, caption=_fname(f), width="stretch")
                     st.download_button("⬇️ Download", data, file_name=_fname(f), key=f"dl_{f.get('id')}_{i}")
+    others.sort(key=lambda f: (0 if _fname(f).endswith(".md") else 1 if _fname(f).endswith((".patch", ".diff")) else 2,
+                               _fname(f)))
     for i, f in enumerate(others):
         name = _fname(f)
         data = _get_bytes(client, S, f)
         if data is None:
             continue
         with st.expander(f"📄 {name}", expanded=name.endswith((".md", ".patch", ".diff"))):
-            if name.endswith(".md"):
-                st.markdown(data.decode("utf-8", "replace"))
+            if name.endswith(".md"):  # shrink headings so a file's "# Title" is not bigger than the page's
+                import re
+                st.markdown(re.sub(r"^(#{1,3}) ", lambda m: "#" * (len(m.group(1)) + 3) + " ",
+                                   data.decode("utf-8", "replace"), flags=re.M))
             elif name.endswith(".csv"):
                 try:
                     import io
@@ -695,12 +739,12 @@ def _get_bytes(client, S, f) -> bytes | None:
 
 
 def render_session_stats(S: dict) -> None:
+    """One plain line: what this session has used so far, with the sandbox cost."""
     if not S["session_id"]:
         return
     u = S.get("usage") or {}
-    cols = st.columns(5)
-    cols[0].metric("Session", S["session_id"][-10:], help=S["session_id"])
-    cols[1].metric("Status", "running" if S["running"] else (S["extra"].get("session_status") or "idle"))
-    cols[2].metric("Input tokens", f"{u.get('input_tokens', 0):,}")
-    cols[3].metric("Output tokens", f"{u.get('output_tokens', 0):,}")
-    cols[4].metric("Active seconds", f"{round(u.get('active_seconds') or 0):,}")
+    secs = round(u.get("active_seconds") or 0)
+    st.caption(f"This session so far: **{u.get('input_tokens', 0):,}** tokens read and "
+               f"**{u.get('output_tokens', 0):,}** tokens written by the model · the cloud sandbox worked for "
+               f"**{secs // 60} min {secs % 60} s** (≈ ${secs / 3600 * 0.08:.4f} at $0.08/hour; model tokens are "
+               f"billed separately) · session ID `{S['session_id']}`")

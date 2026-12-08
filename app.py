@@ -1,95 +1,208 @@
-"""BytePlus ModelArk Managed Agents – coding demos.  Run:  streamlit run app.py"""
+"""Run a coding task in the cloud – a BytePlus Managed Agents demo for coding tools.
+
+Run:  streamlit run app.py
+
+One guided page with four steps:
+  1. Connect      – enter the ModelArk API key
+  2. Task         – choose a project and describe what to build or fix
+  3. Agent works  – the agent works in a cloud sandbox; its steps stream in live
+  4. Review       – read the summary and the diff, then ask for changes in the same session
+"""
 import streamlit as st
 
-from ma_client import ArkError
-from ui_common import page_header, sidebar
+from coding_agent import (EXAMPLES, FOLLOW_UPS, GENERIC_FOLLOW_UPS, MOUNT_PATH, SAMPLE_DIR, agent_builder,
+                          zip_folder)
+from inspector import render_inspector
+from ma_client import ArkError, user_message
+from ui_common import (connection_panel, demo_state, drive, ensure_agent, ensure_environment, new_session,
+                       render_entry, render_outputs, render_pending_approvals, render_session_stats, reset_state,
+                       start_turn, text_of, ui_user)
 
-page_header(
-    "BytePlus Managed Agents – Coding Demos", "🧑‍💻",
-    "These demos show how a coding tool such as **Cursor, Kilo Code or Cline** could hand a coding task to a "
-    "**BytePlus Managed Agent**. The agent works on a copy of the project inside its own private Linux "
-    "*sandbox* in the cloud: it reads the code, edits files, installs packages and runs the tests. "
-    "The developer gets back a **diff** (a list of the exact lines changed) to review, and can ask for more "
-    "changes in the same session.",
-)
-client = sidebar()
+st.set_page_config(page_title="Run in cloud – BytePlus Managed Agents demo", page_icon="☁️", layout="centered")
+S = demo_state("cloud_coder")
+STEPS = ["Connect", "Describe the task", "Agent works in the cloud", "Review and ask for changes"]
 
-st.markdown("### Pick a demo from the left menu")
-demos = [
-    ("☁️ 1 · Cloud Coding Agent", "Pick a project (a small sample shop API is included, or upload a .zip) and "
-     "describe a task: a new feature or a bug report. The agent makes the change in the cloud, runs the tests, "
-     "and returns `changes.patch` plus a summary. Ask follow-up changes in the same session.",
-     "Files API upload & mount · sandbox bash/edit/pytest · live event stream · session outputs · follow-ups · "
-     "optional approval for shell commands"),
-]
-for title, what, feats in demos:
-    with st.container(border=True):
-        st.markdown(f"#### {title}")
-        st.markdown(what)
-        st.caption(feats)
-st.caption("Planned next: parallel attempts (best-of-N), a background bug-fixer, and scheduled maintenance "
-           "jobs. See the README roadmap and `docs/what-you-can-build.md`.")
 
-with st.expander("How the pieces fit together"):
-    st.markdown(
-        """
-1. **Agent** – a saved definition: model, system prompt (the coding rules), tools. (`POST /agents`)
-2. **Environment** – sandbox settings: network access, pre-installed packages (here: flask, pytest).
-   (`POST /environments`)
-3. **File** – the project is uploaded as a zip (`POST /files`) and *mounted* into the session, read-only,
-   at `/mnt/session/uploads/project/project.zip`. The agent unzips it into `/workspace/project`.
-4. **Session** – one run of the agent in the environment, with the file attached. (`POST /sessions`)
-5. **Events** – the app opens a live stream (`GET /sessions/{id}/events/stream`), sends a `user.message`,
-   and shows `agent.tool_use` / `agent.tool_result` / `agent.message` until `session.status_idle`.
-6. **Outputs** – files the agent writes to `/mnt/session/outputs/` (the diff and the summary) are listed with
-   `GET /files?scope_id=<session>` and downloaded.
+def current_step() -> int:
+    if not st.session_state.get("_connected"):
+        return 1
+    if not S["session_id"]:
+        return 2
+    if S["running"] or S["pending"]:
+        return 3
+    return 4
 
-The demo creates its agent and one environment the first time you use it in this browser session.
-Use **Clean up** in the sidebar to delete them afterwards.
-"""
-    )
 
-# ---------------------------------------------------------------- inspector
-st.markdown("### 🔍 Inspect an agent or session")
-st.caption("Read the exact saved configuration of any agent (e.g. one created in the console), or the events and "
-           "background tasks of a session. Useful for learning how console-only features are configured.")
+def stepper(step: int) -> None:
+    """A row of four numbered steps: done ones ticked, the current one highlighted."""
+    parts = []
+    for i, name in enumerate(STEPS, 1):
+        if i < step:
+            style, mark = "opacity:.65;", "✓"
+        elif i == step:
+            style, mark = "background:rgba(255,75,75,.15);border:1px solid rgba(255,75,75,.6);font-weight:600;", str(i)
+        else:
+            style, mark = "opacity:.45;", str(i)
+        parts.append(f'<div style="flex:1;padding:.45rem .6rem;border-radius:.5rem;{style}">'
+                     f'<span style="display:inline-block;width:1.4rem;height:1.4rem;line-height:1.4rem;'
+                     f'text-align:center;border-radius:50%;border:1px solid currentColor;margin-right:.35rem;'
+                     f'font-size:.8rem">{mark}</span>{name}</div>')
+    st.markdown(f'<div style="display:flex;gap:.4rem;margin:.4rem 0 1.2rem 0;font-size:.9rem">{"".join(parts)}</div>',
+                unsafe_allow_html=True)
+
+
+def begin_turn(text: str) -> None:
+    """Remember where this turn's log starts (so the page can show only the current turn), then send."""
+    S["extra"]["turn_start"] = len(S["log"])
+    S["extra"]["turn_no"] = S["extra"].get("turn_no", 0) + 1
+    start_turn(S, [user_message(text)], [ui_user(text)])
+
+
+# ------------------------------------------------------------------ header
+st.title("☁️ Run a coding task in the cloud")
+st.markdown("A demo of a **Run in cloud** button for coding tools such as **Kilo Code, Cursor or Cline**. "
+            "You describe a task. A **BytePlus Managed Agent** does the work on a copy of the project in a "
+            "private cloud computer (a *sandbox*), runs the tests, and gives you the changed lines to review.")
+with st.expander("How does this work behind the scenes?"):
+    st.markdown("""
+1. The project is zipped and uploaded to BytePlus (`POST /files`).
+2. The app creates the **agent** once: the model plus its working rules and tools (`POST /agents`), and an
+   **environment**: the sandbox settings, with Python, Flask and pytest ready (`POST /environments`).
+3. A **session** starts with the project attached (`POST /sessions`). The agent unzips it, edits code and runs
+   the tests inside the sandbox; this page shows each step live (`GET /sessions/{id}/events/stream`).
+4. The agent saves `changes.patch` (every changed line) and `summary.md` as output files, which this page
+   downloads and shows.
+5. A follow-up request goes to the **same session**, so the agent keeps its files and remembers the conversation.
+
+The model's tokens are billed as usual; the sandbox costs $0.08 per hour, only while the agent is working.
+""")
+stepper(current_step())
+
+# ------------------------------------------------------------------ step 1: connect
+client = connection_panel()
 if client is None:
-    st.info("Enter your API key in the sidebar to use the inspector.")
+    st.stop()
+
+# ------------------------------------------------------------------ step 2: describe the task
+if not S["session_id"]:
+    with st.container(border=True):
+        st.markdown("### Step 2 · Choose a project and describe the task")
+        source = st.radio("Which project should the agent work on?",
+                          ["The sample shop project (included in this demo)", "My own project (upload a .zip file)"])
+        upload = None
+        if source.startswith("My own"):
+            upload = st.file_uploader("Your project as a .zip file", type=["zip"])
+        else:
+            with st.expander("What is the sample shop project?"):
+                st.markdown((SAMPLE_DIR / "README.md").read_text())
+
+        ex = st.selectbox("Pick an example task, or choose the first option and write your own",
+                          ["✍️ Write my own task"] + list(EXAMPLES))
+        task = st.text_area("What should the agent do?", value=EXAMPLES.get(ex, ""), height=120,
+                            placeholder="For example: Add a GET /health endpoint that returns status ok. Add a test.")
+        with st.expander("Options"):
+            ask_bash = st.toggle("Ask me before the agent runs each shell command", value=False,
+                                 help="Shows the approval feature (permission policy always_ask). "
+                                      "Slower, because the agent waits for you at every command.")
+
+        ready = bool(task.strip()) and (upload is not None or not source.startswith("My own"))
+        clicked = st.button("☁️ Run in cloud", type="primary", disabled=not ready, width="stretch")
+        st.caption("Usually takes 1–5 minutes. You will see each step the agent takes.")
+    if clicked:
+        try:
+            with st.spinner("Uploading the project and starting the cloud sandbox…"):
+                data = upload.getvalue() if upload else zip_folder(SAMPLE_DIR)
+                f = client.upload_file("project.zip", data, "application/zip")
+                env_id = ensure_environment(client)
+                agent = ensure_agent(client, f"coder:{ask_bash}", agent_builder(ask_bash))
+                new_session(client, S, agent, env_id, f"Cloud coding – {task[:60]}",
+                            [{"type": "file", "file_id": f["id"], "mount_path": MOUNT_PATH}])
+        except ArkError as e:
+            st.error(f"BytePlus returned an error (HTTP {e.status} from `{e.method} {e.path}`): {e.message}")
+            st.stop()
+        project = upload.name if upload else "the sample shop project"
+        S["extra"].update(example=ex, turn_start=0, turn_no=1)
+        start_turn(S, [user_message(f"The project is mounted at /mnt/session/uploads/{MOUNT_PATH}\n\nTask: {task}")],
+                   [ui_user(task, f"📦 Sent {project} ({round(len(data) / 1024)} KB) to the cloud sandbox.")])
+    st.stop()
+
+# ------------------------------------------------------------------ step 3: the agent works
+i0 = S["extra"].get("turn_start", 0)
+earlier, now = S["log"][:i0], S["log"][i0:]
+first_turn = S["extra"].get("turn_no", 1) == 1
+
+if S["running"] or S["pending"]:
+    if S["pending"]:
+        st.warning("✋ **The agent is waiting for you.** It wants to run the command(s) below. "
+                   "Choose Allow or Deny, then press *Submit decisions*.")
+        render_pending_approvals(S)
+    else:
+        st.info(f"⏳ **The agent is working in the cloud** on {'your task' if first_turn else 'your change request'}. "
+                "It reads the code, makes the change and runs the tests. Its steps appear below as they happen.")
+    if earlier:
+        with st.expander("Earlier requests in this session"):
+            for e in earlier:
+                render_entry(e, S)
+    st.markdown("#### What the agent is doing")
+    for e in now:
+        render_entry(e, S)
+    drive(client, S)   # streams the live steps; reruns the page when the agent finishes or needs approval
+    st.stop()
+
+# ------------------------------------------------------------------ step 4: review
+result = (S.get("last_result") or {}).get("status")
+if result == "done":
+    st.success("✅ **The agent has finished.** Its answer and the changes are below. "
+               "Review them, then ask for more changes if you want.")
+elif result in ("error", "terminated", "failed", "timeout"):
+    st.error("⚠️ **The run did not finish normally.** Open *See every step the agent took* below to see where it "
+             "stopped. You can ask the agent to continue, or start a new task.")
 else:
-    tab_a, tab_s = st.tabs(["Agent", "Session"])
-    with tab_a:
-        agent_id = st.text_input("Agent ID", placeholder="agent-…", key="insp_agent")
-        if st.button("Inspect agent", disabled=not agent_id.strip()):
-            try:
-                st.json(client.get_agent(agent_id.strip()))
-                sessions = client.list_agent_sessions(agent_id.strip())
-                st.markdown(f"**Sessions of this agent:** {len(sessions)}")
-                for s in sessions:
-                    st.code(f"{s.get('id')}  ·  {s.get('status')}  ·  {s.get('title', '')}", language=None)
-            except ArkError as e:
-                st.error(f"HTTP {e.status}: {e.message}")
-            except Exception as e:  # network / TLS problems
-                st.error(f"Error ({type(e).__name__}): {str(e)[:200]}. If this is a network/TLS error, check your VPN and retry.")
-    with tab_s:
-        sid = st.text_input("Session ID", placeholder="sesn-…", key="insp_session")
-        types = st.text_input("Only these event types (comma-separated, optional)",
-                              placeholder="agent.tool_use, agent.tool_result", key="insp_types")
-        if st.button("Inspect session", disabled=not sid.strip()):
-            try:
-                st.markdown("**Session**")
-                st.json(client.get_session(sid.strip()), expanded=False)
-                tasks = client.list_tasks(sid.strip())
-                st.markdown(f"**Background tasks:** {len(tasks)}")
-                for t in tasks:
-                    with st.expander(f"{t.get('tool', {}).get('name', '?')} · {t.get('state')} · {t.get('task_id')}"):
-                        st.json(client.get_task(sid.strip(), t["task_id"]))
-                wanted = {x.strip() for x in types.split(",") if x.strip()}
-                events = [e for e in client.iter_events(sid.strip()) if not wanted or e.get("type") in wanted]
-                st.markdown(f"**Events:** {len(events)}")
-                for e in events:
-                    with st.expander(e.get("type", "?")):
-                        st.json(e)
-            except ArkError as e:
-                st.error(f"HTTP {e.status}: {e.message}")
-            except Exception as e:  # network / TLS problems
-                st.error(f"Error ({type(e).__name__}): {str(e)[:200]}. If this is a network/TLS error, check your VPN and retry.")
+    st.info("The agent stopped. You can send it a new instruction below.")
+
+st.markdown("### Step 4 · Review what the agent changed")
+asked = [e for e in now if e.get("type") == "ui.user"]
+replies = [e for e in now if e.get("type") == "agent.message"]
+if asked:
+    with st.chat_message("user"):
+        st.markdown(asked[-1]["text"])
+if replies:
+    with st.chat_message("assistant"):
+        st.markdown(text_of(replies[-1].get("content")))
+
+render_outputs(client, S, "Files the agent sent back")
+if S["files"]:
+    st.caption("`summary.md` explains the change. `changes.patch` lists every line added (+, green) or removed "
+               "(−, red) since the start of the session. To apply it to your own copy of the project, run "
+               "`git apply changes.patch`.")
+
+with st.container(border=True):
+    st.markdown("#### Want something changed?")
+    st.caption("Your request goes to the same agent in the same sandbox. It keeps the files and remembers "
+               "the conversation, so it does not start over.")
+    sent = {e.get("text") for e in S["log"] if e.get("type") == "ui.user"}
+    ideas = [i for i in FOLLOW_UPS.get(S["extra"].get("example"), []) + GENERIC_FOLLOW_UPS if i not in sent]
+    if ideas:
+        st.markdown("Click a suggestion:")
+    for i, idea in enumerate(ideas[:3]):
+        if st.button(f"💬 {idea}", key=f"idea_{S['turns']}_{i}"):
+            begin_turn(idea)
+    with st.form("follow_up", clear_on_submit=True, border=False):
+        q = st.text_area("…or write your own request", height=80,
+                         placeholder="For example: Also add a test for an empty cart")
+        if st.form_submit_button("Send to the agent", type="primary") and q.strip():
+            begin_turn(q.strip())
+
+n_actions = sum(1 for e in S["log"] if e.get("type") == "agent.tool_use")
+with st.expander(f"🔎 See every step the agent took ({n_actions} actions so far)"):
+    for e in S["log"]:
+        render_entry(e, S)
+
+render_session_stats(S)
+if st.button("🆕 Start a new task"):
+    reset_state("cloud_coder")
+    st.rerun()
+
+st.divider()
+with st.expander("🛠️ For developers: inspect an agent or a session"):
+    render_inspector(client)
