@@ -14,7 +14,7 @@ conversation.
 
 | Path | What it is |
 |---|---|
-| `app.py` | **The demo page**: one guided page with four numbered steps (connect, describe the task, agent works, review). |
+| `app.py` | **The demo page**: one guided page with four clickable steps (connect, describe the task, agent works, review and change). |
 | `coding_agent.py` | What the agent is told and allowed to do: its rules (system prompt), tools, the example tasks, and the code that zips the project. |
 | `inspector.py` | A developer tool at the bottom of the page: look up any agent's saved settings or a session's full event history. |
 | `sample-app/` | A small shop API (Python, Flask) with 9 passing tests and two hidden bugs, used as the project the agent works on. |
@@ -62,7 +62,7 @@ ARK_BASE_URL=http://127.0.0.1:8787/api/v3 ARK_API_KEY=mock streamlit run app.py 
 
 ## Walkthrough: the four steps on the page
 
-A progress bar at the top of the page always shows which step you are on.
+A step bar at the top of the page shows where you are: **Connect › Describe the task › Agent works › Review and change**. Finished steps are buttons: click one to go back (for example to change the API key, reuse the task text for a new task, or reread every action the agent took). Steps you have not reached yet are greyed out, and while the agent is working the bar is locked so the live run is not interrupted.
 
 1. **Connect.** Paste your ModelArk API key, pick the model, press **Connect**. The app checks the key once.
    Afterwards this box shrinks to one line ("✅ Connected…"); open it to change the model or to **clean up**
@@ -81,11 +81,11 @@ A progress bar at the top of the page always shows which step you are on.
    each. *Stop the agent* interrupts it. If approvals are on, a yellow banner asks you to Allow or Deny each
    command.
 4. **Review and ask for changes.** A green banner says the agent has finished. You see your request, the
-   agent's answer, then `summary.md` and `changes.patch` (added lines in green, removed lines in red), each
+   agent's answer, then, under *Change summary and code changes*, `summary.md` and `changes.patch` (added lines in green, removed lines in red), each
    with a Download button. To apply the patch to your own copy: `git apply changes.patch`. Under
    *Want something changed?* click a suggested follow-up or write your own. It runs in the **same** session, so
    the agent keeps its files, installed packages and memory of the conversation, and the page goes back to
-   step 3. The full step-by-step history and the token and sandbox usage are at the bottom.
+   step 3. **Start a new task** takes you back to step 2 with the previous task text filled in.
 
 How the agent knows what "all changes" means: on its first turn it puts the original project under git and
 tags it `baseline`. At the end of every turn it runs `git diff baseline` into `/mnt/session/outputs/changes.patch`.

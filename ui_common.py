@@ -78,9 +78,9 @@ def _model_picker() -> None:
                       args=("w_custom_model", "_custom_model"))
 
 
-def connection_panel() -> ManagedAgentsClient | None:
-    """Step 1 of the page. Shows a 'Connect' box until the key works, then a small settings expander.
-    Returns a client once connected, else None."""
+def connection_panel(edit: bool = False) -> ManagedAgentsClient | None:
+    """Step 1 of the page. Shows a 'Connect' box until the key works (or when `edit` is True, i.e. the user
+    went back to step 1), then a small settings expander. Returns a client once connected, else None."""
     ss = st.session_state
     ss.setdefault("_api_key", os.environ.get("ARK_API_KEY", ""))
     ss.setdefault("_base_url", os.environ.get("ARK_BASE_URL", DEFAULT_BASE_URL))
@@ -89,25 +89,31 @@ def connection_panel() -> ManagedAgentsClient | None:
     ss.setdefault("_debug", False)
     ss.setdefault("_connected", False)
 
-    if not ss["_connected"] or get_client() is None:
+    if edit or not ss["_connected"] or get_client() is None:
         with st.container(border=True):
             st.markdown("### Step 1 · Connect to BytePlus")
             st.markdown("Paste your **ModelArk API key** and press **Connect**. "
                         "The key is kept only in this browser tab's memory; it is never saved to disk.")
             _seed("w_api_key", "_api_key")
-            st.text_input("ModelArk API key", type="password", key="w_api_key", on_change=_persist,
-                          args=("w_api_key", "_api_key"))
+            _seed("w_base_url", "_base_url")
+            # saved into _api_key only when Connect is pressed, so Cancel really keeps the old connection
+            st.text_input("ModelArk API key", type="password", key="w_api_key")
             _model_picker()
             with st.expander("Advanced: API address"):
                 _seed("w_base_url", "_base_url")
-                st.text_input("Base URL", key="w_base_url", on_change=_persist, args=("w_base_url", "_base_url"))
-            if st.button("Connect", type="primary", disabled=not (ss.get("w_api_key") or "").strip()):
+                st.text_input("Base URL", key="w_base_url")
+            c1, c2 = st.columns([1, 4])
+            if ss["_connected"] and c2.button("Cancel: keep the current connection"):
+                ss["_view"] = None
+                st.rerun()
+            if c1.button("Connect", type="primary", disabled=not (ss.get("w_api_key") or "").strip()):
                 ss["_api_key"], ss["_base_url"] = ss["w_api_key"], ss["w_base_url"]
                 client = get_client()
                 try:
                     with st.spinner("Checking the key…"):
                         client.list_environments(limit=1)
                     ss["_connected"] = True
+                    ss["_view"] = None
                     st.rerun()
                 except ArkError as e:
                     st.error(f"BytePlus did not accept the key (HTTP {e.status}): {e.message}")
@@ -125,12 +131,9 @@ def connection_panel() -> ManagedAgentsClient | None:
                   on_change=_persist, args=("w_debug", "_debug"))
         st.markdown(f"Created from this browser tab so far: **{len(res['agents'])}** agent(s), "
                     f"**{len(res['sessions'])}** session(s), **{len(res['envs'])}** environment(s).")
-        c1, c2 = st.columns(2)
-        if c1.button("🧹 Clean up (delete them)", width="stretch"):
+        if st.button("🧹 Clean up (delete them)"):
             cleanup_resources(client)
-        if c2.button("Disconnect", width="stretch"):
-            ss["_connected"] = False
-            st.rerun()
+        st.caption("To use a different API key, click **Connect** in the step bar above.")
     return client
 
 
@@ -148,6 +151,9 @@ def get_client() -> ManagedAgentsClient | None:
         return None
     fp = hashlib.sha256(f"{key}|{base}".encode()).hexdigest()
     if ss.get("_client_fp") != fp:
+        if ss.get("_client_fp"):  # a different key/account: earlier tasks belong to the old one
+            for k in [k for k in ss if k.startswith("demo::")]:
+                del ss[k]
         ss["_client"] = ManagedAgentsClient(key, base)
         ss["_client_fp"] = fp
         ss["_ma_res"] = {"agents": {}, "envs": {}, "sessions": []}  # new account -> new resources
